@@ -33,7 +33,11 @@ const els = {
   hit: $("hit-button"),
   stand: $("stand-button"),
   double: $("double-button"),
-  stats: $("stats")
+  statRounds: $("stat-rounds"),
+  statWon: $("stat-won"),
+  statLost: $("stat-lost"),
+  statPush: $("stat-push"),
+  statRate: $("stat-rate")
 };
 
 const state = {
@@ -146,9 +150,11 @@ function setMessage(text, kind) {
 function renderStats() {
   const { wins, losses, pushes } = state.stats;
   const played = wins + losses + pushes;
-  els.stats.textContent = played
-    ? "Rounds: " + played + " · Won " + wins + " · Lost " + losses + " · Push " + pushes
-    : "";
+  els.statRounds.textContent = played;
+  els.statWon.textContent = wins;
+  els.statLost.textContent = losses;
+  els.statPush.textContent = pushes;
+  els.statRate.textContent = played ? Math.round((wins / played) * 100) + "%" : "\u2013";
 }
 
 function renderBankroll(animate) {
