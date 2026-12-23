@@ -1,312 +1,343 @@
-// Card variables
-const suits = ["Hearts", "Clubs", "Diamonds", "Spades"],
-  values = [
-    "Ace",
-    "King",
-    "Queen",
-    "Jack",
-    "Ten",
-    "Nine",
-    "Eight",
-    "Seven",
-    "Six",
-    "Five",
-    "Four",
-    "Three",
-    "Two"
-  ];
+// UI layer. All game rules live in game.js; this file only draws state and handles input.
 
-// Game variables
-let gameStarted = false,
-  gameOver = false,
-  playerWon = false,
-  isDraw = false,
-  isFirstRun = true,
-  dealerCards = [],
-  playerCards = [],
-  dealerScore = 0,
-  playerScore = 0,
-  deck = [];
+const STORAGE_KEY = "blackjack-save-v1";
+const START_CHIPS = 1000;
+const DEAL_DELAY_MS = 300; // pause between dealer cards so the draw is visible
+const SUIT_SYMBOLS = { hearts: "♥", diamonds: "♦", clubs: "♣", spades: "♠" };
 
-// DOM variables (needed for UI control)
-let textArea = document.getElementById("text-area");
-let newGameButton = document.getElementById("new-game-button");
-let hitMeButton = document.getElementById("hit-me-button");
-let stayButton = document.getElementById("stay-button");
+const MESSAGES = {
+  blackjack: ["Blackjack! Pays 3:2.", "win"],
+  win: ["You win!", "win"],
+  "dealer-bust": ["Dealer busts - you win!", "win"],
+  lose: ["Dealer wins.", "lose"],
+  bust: ["Bust! You went over 21.", "lose"],
+  push: ["Push - your bet is returned.", "push"]
+};
 
-intialPageSetup();
+const $ = id => document.getElementById(id);
+const els = {
+  bankroll: $("bankroll"),
+  message: $("message"),
+  dealerHand: $("dealer-hand"),
+  playerHand: $("player-hand"),
+  dealerScore: $("dealer-score"),
+  playerScore: $("player-score"),
+  betTag: $("bet-tag"),
+  betPanel: $("bet-panel"),
+  actionPanel: $("action-panel"),
+  betAmount: $("bet-amount"),
+  chips: document.querySelectorAll("[data-chip]"),
+  clear: $("clear-bet-button"),
+  deal: $("deal-button"),
+  reset: $("reset-button"),
+  hit: $("hit-button"),
+  stand: $("stand-button"),
+  double: $("double-button"),
+  stats: $("stats")
+};
 
-// All function definitions and event handlers
+const state = {
+  bankroll: START_CHIPS,
+  bet: 0,
+  lastBet: 0,
+  stats: { wins: 0, losses: 0, pushes: 0 },
+  round: null,
+  busy: false, // true while the dealer's cards are being revealed
+  shown: { dealer: 0, player: 0 }
+};
 
-/**
- * @desc sets up deck of cards
- * @returns array of card(s)
- */
-function createDeckOfCards() {
-  let deckOfCards = [];
-  suits.forEach(cardSuit => {
-    values.forEach(cardValue => {
-      let card = {
-        suit: cardSuit,
-        value: cardValue
-      };
-      deckOfCards.push(card);
-    });
+/* ---------- persistence ---------- */
+
+function load() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (saved && Number.isFinite(saved.bankroll) && saved.bankroll >= 0) {
+      state.bankroll = saved.bankroll;
+      state.lastBet = saved.lastBet || 0;
+      state.stats = Object.assign(state.stats, saved.stats);
+    }
+  } catch (e) {
+    // no saved game, or storage unavailable - start fresh
+  }
+}
+
+function save() {
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ bankroll: state.bankroll, lastBet: state.lastBet, stats: state.stats })
+    );
+  } catch (e) {
+    // storage unavailable (e.g. private mode) - game still works, just not saved
+  }
+}
+
+/* ---------- rendering ---------- */
+
+function cardElement(card, extraClass) {
+  const el = document.createElement("div");
+  el.className = "card" + (extraClass ? " " + extraClass : "");
+  if (card === null) {
+    el.classList.add("back");
+    el.setAttribute("aria-label", "Face-down card");
+    return el;
+  }
+  const symbol = SUIT_SYMBOLS[card.suit];
+  if (card.suit === "hearts" || card.suit === "diamonds") el.classList.add("red");
+  el.setAttribute("aria-label", card.rank + " of " + card.suit);
+
+  const corner = document.createElement("div");
+  corner.className = "corner";
+  const rank = document.createElement("span");
+  rank.textContent = card.rank;
+  const small = document.createElement("small");
+  small.textContent = symbol;
+  corner.append(rank, small);
+
+  const pip = document.createElement("div");
+  pip.className = "pip";
+  pip.textContent = symbol;
+
+  el.append(corner, pip);
+  return el;
+}
+
+/** Draws one hand. Only cards that weren't on screen before get the deal animation. */
+function renderHand(container, cards, alreadyShown, holeHidden, revealHole) {
+  container.replaceChildren();
+  cards.forEach((card, i) => {
+    let el;
+    if (holeHidden && i === 1) {
+      el = cardElement(null, i >= alreadyShown ? "deal" : "");
+    } else {
+      const classes = [];
+      if (revealHole && i === 1) classes.push("flip");
+      else if (i >= alreadyShown) classes.push("deal");
+      el = cardElement(card, classes.join(" "));
+    }
+    if (i >= alreadyShown) {
+      el.style.animationDelay = (i - alreadyShown) * DEAL_DELAY_MS + "ms";
+    }
+    container.appendChild(el);
   });
-  return deckOfCards;
 }
 
-/**
- * @desc gets the next card in the deck
- * @return card - removes the first element from the array and returns it
- */
-function getNextCard() {
-  return deck.shift();
-}
-
-/**
- * @desc gets card object as a string, this will include "card value of card suit"
- * @param {*} card
- * @return String - "card value of card suit"
- */
-function getCardAsString(card) {
-  return card.value + " of " + card.suit;
-}
-
-/**
- * @desc sets up the initial display on page load
- */
-function intialPageSetup() {
-  hitMeButton.style.display = "none";
-  stayButton.style.display = "none";
-}
-
-/**
- * @desc Displays status by calling various functions.
- */
-function showStatus() {
-
-  if (!gameStarted) {
-    textArea.innerText = "Welcome to Blackjack!";
+function setScore(el, cards, hidden) {
+  if (!cards.length) {
+    el.textContent = "";
+    el.classList.remove("bust");
     return;
   }
-
-  updateScores();
-  printScores();
-
-  if (isFirstRun) {
-    doFirstRunChecks();
+  if (hidden) {
+    el.textContent = Game.cardValue(cards[0]) > 1 ? Game.cardValue(cards[0]) : 11;
+    el.classList.remove("bust");
+    return;
   }
+  const { total, soft } = Game.handValue(cards);
+  el.textContent = total > 21 ? total + " bust" : soft ? "soft " + total : total;
+  el.classList.toggle("bust", total > 21);
+}
 
-  if (gameOver) {
-    printResults();
-    updateButtonsToInitialConfiguration();
+function setMessage(text, kind) {
+  els.message.textContent = text;
+  els.message.className = "message" + (kind ? " " + kind : "");
+}
+
+function renderStats() {
+  const { wins, losses, pushes } = state.stats;
+  const played = wins + losses + pushes;
+  els.stats.textContent = played
+    ? "Rounds: " + played + " · Won " + wins + " · Lost " + losses + " · Push " + pushes
+    : "";
+}
+
+function renderBankroll(animate) {
+  els.bankroll.textContent = state.bankroll;
+  if (animate) {
+    els.bankroll.classList.remove("bump");
+    void els.bankroll.offsetWidth; // restart the CSS animation
+    els.bankroll.classList.add("bump");
   }
 }
 
-/**
- * @desc Updates the buttons to initial configuration,
- * i.e. hides the 'Hit' and 'Stay' button and displays
- * the 'New game' button.
- *
- */
-function updateButtonsToInitialConfiguration() {
-  newGameButton.style.display = "inline";
-  hitMeButton.style.display = "none";
-  stayButton.style.display = "none";
-}
+function renderControls() {
+  const round = state.round;
+  const inPlay = round && round.phase === "player";
 
-/**
- * @desc Prints out the results, this would ideally be called when the game is over.
- */
-function printResults() {
-  !isDraw ? (playerWon ? textArea.innerText += "YOU WIN !!!"
-    : textArea.innerText += "DEALER WINS !!!")
-    : textArea.innerText += "DRAW !!!";
-}
+  els.betPanel.hidden = inPlay;
+  els.actionPanel.hidden = !inPlay;
 
-/**
- * @desc Prints out player's and dealer's scores.
- */
-function printScores() {
+  const broke = state.bankroll < 10 && !inPlay;
+  els.reset.hidden = !broke;
+  els.deal.hidden = broke;
+  els.clear.hidden = broke;
 
-  let dealerCardAsString = "";
-  dealerCards.forEach(dealerCard => {
-    dealerCardAsString += getCardAsString(dealerCard) + "\n";
+  els.betAmount.textContent = state.bet;
+  els.deal.disabled = state.busy || state.bet <= 0;
+  els.clear.disabled = state.busy || state.bet <= 0;
+  els.chips.forEach(chip => {
+    chip.disabled = state.busy || state.bet + Number(chip.dataset.chip) > state.bankroll;
   });
 
-  let playerCardAsString = "";
-  playerCards.forEach(playerCard => {
-    playerCardAsString += getCardAsString(playerCard) + "\n";
-  });
+  els.hit.disabled = state.busy;
+  els.stand.disabled = state.busy;
+  els.double.disabled = state.busy || !inPlay || !Game.canDouble(round, state.bankroll);
 
-  textArea.innerText =
-    "Dealer has : \n" +
-    dealerCardAsString +
-    "(score :" +
-    dealerScore +
-    ")\n\n" +
-    "Player has : \n" +
-    playerCardAsString +
-    "(score :" +
-    playerScore +
-    ")\n\n";
-}
-
-/**
- * @desc Updates the dealerScore and the playerScore by calling
- * the getScore() function.
- *
- */
-function updateScores() {
-  [dealerScore, playerScore] = [getScore(dealerCards), getScore(playerCards)];
-}
-
-/**
- * @desc Gets the total score based on array of cards passed in.
- *
- * @param {*} cardArray
- */
-function getScore(cardArray) {
-  let score = 0;
-  let hasAce = false;
-
-  cardArray.forEach(card => {
-    score += getCardNumericValue(card);
-    if (card.value === "Ace") {
-      hasAce = true;
-    }
-  });
-
-  return hasAce && score + 10 <= 21 ? (score += 10) : score;
-}
-
-/**
- * @desc Gets the numeric value of a given card.value.
- * For instance, if the card.value is Six then this function
- * will return the number 6.
- *
- * @param {*} card
- */
-function getCardNumericValue(card) {
-  switch (card.value) {
-    case "Ace":
-      return 1;
-    case "Two":
-      return 2;
-    case "Three":
-      return 3;
-    case "Four":
-      return 4;
-    case "Five":
-      return 5;
-    case "Six":
-      return 6;
-    case "Seven":
-      return 7;
-    case "Eight":
-      return 8;
-    case "Nine":
-      return 9;
-    default:
-      return 10;
+  if (round) {
+    els.betTag.hidden = false;
+    els.betTag.textContent = "Bet " + round.bet;
+  } else {
+    els.betTag.hidden = true;
   }
 }
 
-/**
- * @desc shuffles deck of cards
- * @param {*} deck
- */
-function shuffleDeck(deck) {
-  deck.forEach(card => {
-    const swapIdx = Math.trunc(Math.random() * deck.length);
-    [deck[swapIdx], card] = [card, deck[swapIdx]];
-  });
+function renderTable(revealHole) {
+  const round = state.round;
+  if (!round) return;
+  const holeHidden = round.phase === "player";
+  renderHand(els.dealerHand, round.dealer, state.shown.dealer, holeHidden, revealHole);
+  renderHand(els.playerHand, round.player, state.shown.player, false, false);
+  setScore(els.dealerScore, round.dealer, holeHidden);
+  setScore(els.playerScore, round.player, false);
+  state.shown.dealer = round.dealer.length;
+  state.shown.player = round.player.length;
 }
 
-/**
- * @desc Checks the state of the game, whether it has ended or not.
- * Firstly it gets the scores of both dealer and player by calling
- * the updateScores() function. Then it keeps pushing more cards to
- * the dealerCards array until dealerScore is less than playerScore
- * and playerScore is less than or equal to 21 and dealerScore is
- * less than or equal to 21. After iterating through the loop if
- * playerScore is greater than 21 then playerWon and gameOver is set
- * to false and true respectively. Otherwise if dealerScore is greater
- * than 21 then playerWon and gameOver is set too true and true
- * respectively. Finally if gameOver is true then it checks whether
- * playerScore is greater than dealerScore, if it is then playerWon is
- * set to true, otherwise playerWon is set to false.
- */
-function checkIfItIsEndOfGame() {
-  updateScores();
+/* ---------- game flow ---------- */
 
-  do {
-    dealerCards.push(getNextCard());
-    updateScores();
-  } while (dealerScore < playerScore && playerScore <= 21 && dealerScore <= 21);
-
-  if (playerScore > 21) {
-    [playerWon, gameOver] = [false, true];
-  } else if (dealerScore > 21) {
-    [playerWon, gameOver] = [true, true];
-  } else if (gameOver) {
-    playerScore > dealerScore ? (playerWon = true) : (playerWon = false);
-    if (dealerScore === playerScore) {
-      isDraw = true;
-    }
-  }
+function clampBet() {
+  // keep the pending bet affordable and on the table after a round
+  state.bet = Math.min(state.bet, Math.floor(state.bankroll / 10) * 10);
 }
 
-/**
- * @desc Checks scores at the begining of the game and takes appropriate actions.
- */
-function doFirstRunChecks() {
-
-  if (dealerScore === playerScore &&
-    dealerScore === 21 &&
-    playerScore === 21) {
-      [gameOver, isDraw] = [true, true];
-  }
-
-  if (!isDraw) {
-    if (dealerScore === 21) {
-      [playerWon, gameOver] = [false, true];
-    }
-    if (playerScore === 21) {
-      [playerWon, gameOver] = [true, true];
-    }
-  }
-
-  isFirstRun = false;
+function startRound() {
+  if (state.busy || state.bet <= 0 || state.bet > state.bankroll) return;
+  state.lastBet = state.bet;
+  state.round = Game.createRound(state.bet);
+  state.shown = { dealer: 0, player: 0 };
+  setMessage("Hit, stand or double?");
+  els.dealerHand.replaceChildren();
+  els.playerHand.replaceChildren();
+  renderTable(false);
+  afterAction();
 }
 
-newGameButton.addEventListener("click", function () {
-  gameStarted = true;
-  gameOver = false;
-  playerWon = false;
-  isDraw = false;
-  isFirstRun = true;
+/** After every player action: finish the round if it's over, otherwise just redraw. */
+function afterAction() {
+  const round = state.round;
+  if (round.phase === "player") {
+    renderControls();
+    return;
+  }
+  finishRound();
+}
 
-  deck = createDeckOfCards();
-  shuffleDeck(deck);
-  dealerCards = [getNextCard(), getNextCard()];
-  playerCards = [getNextCard(), getNextCard()];
+function finishRound() {
+  const round = state.round;
+  const dealerWasShown = state.shown.dealer;
+  const newDealerCards = round.dealer.length - dealerWasShown;
 
-  newGameButton.style.display = "none";
-  hitMeButton.style.display = "inline";
-  stayButton.style.display = "inline";
-  showStatus();
+  state.busy = true;
+  renderTable(true);
+  renderControls();
+
+  // wait for the dealer's cards to finish animating before announcing the result
+  const wait = (Math.max(newDealerCards, 0) + 1) * DEAL_DELAY_MS + 200;
+  setTimeout(() => {
+    const { outcome, payout } = round.result;
+    state.bankroll += payout;
+    if (payout > 0) state.stats.wins++;
+    else if (payout < 0) state.stats.losses++;
+    else state.stats.pushes++;
+
+    const [text, kind] = MESSAGES[outcome];
+    const amount = payout > 0 ? " +" + payout : payout < 0 ? " -" + -payout : "";
+    setMessage(text + amount, kind);
+
+    state.busy = false;
+    state.bet = state.lastBet;
+    clampBet();
+    save();
+    renderBankroll(payout !== 0);
+    renderStats();
+    renderControls();
+  }, wait);
+}
+
+function addChip(amount) {
+  if (state.busy || (state.round && state.round.phase === "player")) return;
+  if (state.bet + amount > state.bankroll) return;
+  state.bet += amount;
+  renderControls();
+}
+
+function resetGame() {
+  state.bankroll = START_CHIPS;
+  state.bet = 0;
+  state.lastBet = 0;
+  state.stats = { wins: 0, losses: 0, pushes: 0 };
+  state.round = null;
+  els.dealerHand.replaceChildren();
+  els.playerHand.replaceChildren();
+  els.dealerScore.textContent = "";
+  els.playerScore.textContent = "";
+  setMessage("Fresh start - place your bet.");
+  save();
+  renderBankroll(false);
+  renderStats();
+  renderControls();
+}
+
+/* ---------- events ---------- */
+
+els.chips.forEach(chip => chip.addEventListener("click", () => addChip(Number(chip.dataset.chip))));
+els.clear.addEventListener("click", () => {
+  state.bet = 0;
+  renderControls();
+});
+els.deal.addEventListener("click", startRound);
+els.reset.addEventListener("click", resetGame);
+
+els.hit.addEventListener("click", () => {
+  if (state.busy || !state.round || state.round.phase !== "player") return;
+  Game.hit(state.round);
+  renderTable(false);
+  afterAction();
 });
 
-hitMeButton.addEventListener("click", function () {
-  playerCards.push(getNextCard());
-  checkIfItIsEndOfGame();
-  showStatus();
+els.stand.addEventListener("click", () => {
+  if (state.busy || !state.round || state.round.phase !== "player") return;
+  Game.stand(state.round);
+  afterAction();
 });
 
-stayButton.addEventListener("click", function () {
-  gameOver = true;
-  checkIfItIsEndOfGame();
-  showStatus();
+els.double.addEventListener("click", () => {
+  const round = state.round;
+  if (state.busy || !round || !Game.canDouble(round, state.bankroll)) return;
+  Game.doubleDown(round);
+  renderTable(false);
+  afterAction();
 });
+
+document.addEventListener("keydown", event => {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  const inPlay = state.round && state.round.phase === "player";
+  const key = event.key.toLowerCase();
+  if (inPlay) {
+    if (key === "h") els.hit.click();
+    else if (key === "s") els.stand.click();
+    else if (key === "d") els.double.click();
+  } else if (key === "enter" && document.activeElement.tagName !== "BUTTON") {
+    els.deal.click();
+  }
+});
+
+/* ---------- start-up ---------- */
+
+load();
+state.bet = Math.min(state.lastBet, state.bankroll);
+clampBet();
+renderBankroll(false);
+renderStats();
+renderControls();
+if (state.bankroll < 10) setMessage("You're out of chips.", "lose");

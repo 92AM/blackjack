@@ -1,0 +1,11 @@
+{
+  "name": "blackjack",
+  "version": "2.0.0",
+  "description": "A simple game of blackjack that runs in the browser",
+  "private": true,
+  "scripts": {
+    "start": "python3 -m http.server 8080",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "license": "MIT"
+}

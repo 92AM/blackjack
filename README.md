@@ -1,36 +1,34 @@
 # blackjack
 
-This is a simple game of blackjack that will run on browser. Most of the game's logic is written using core JavaScript and the UI is implemented using HTML and Bootstrap.
+A simple game of blackjack that runs in the browser. No build step and no dependencies: plain HTML, CSS and JavaScript.
 
-## Dependencies
+## Playing
 
-* [A browser (developed using Google Chrome)](https://www.google.com/chrome/)
-* Internet connection to use Bootstrap scripts
+Open `index.html` in a browser (or run `npm start` and visit http://localhost:8080).
 
-## Installation
+* Pick chips to place a bet, then press `Deal`
+* `Hit` takes another card, `Stand` ends your turn, `Double` doubles your bet for exactly one more card
+* Keyboard: `Enter` deal, `H` hit, `S` stand, `D` double
+* Your chips and stats are saved in the browser. If you run out, you can start again
 
-### Requirements
+## Rules
 
-* [Git](https://git-scm.com/downloads)
-* Any text editor (recommend [VS Code](https://code.visualstudio.com/))
+* One fresh 52-card deck per round
+* Dealer hides one card, hits on 16 or less and stands on all 17s
+* Blackjack pays 3:2 (rounded down); a tie is a push and your bet is returned
+* Double down is allowed on your first two cards if you have enough chips
 
-### Get code base
+## Code layout
 
-#### `git clone https://github.com/92AM/blackjack.git`
+* `game.js` - the rules engine. Pure logic, no DOM
+* `script.js` - the UI: draws the state and handles clicks and keys
+* `style.css` - the table, cards and chips
+* `test/game.test.js` - unit tests for the rules
 
-Navigate to the directory where you wish to 'clone' the repository and run 'git clone' command, this will create a local 'blackjack' repository in your machine.
+## Tests
 
-### Loading blackjack
+Needs Node 18 or newer.
 
-Open up the 'index.html' file using a browser.
-
-## Playing blackjack
-
-* Click on `New Game` button to start a new new game
-* Click on `Stay` button to stick
-* Click on `Hit Me !!!` button to ask the dealer for another card
-
-## Future improvements
-
-* Improve the UI
-* Improve the game, it is functional however not fully completed
+```
+npm test
+```
