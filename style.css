@@ -386,6 +386,22 @@ kbd {
   margin: 4px 0;
 }
 
+.footer .credit {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(244, 241, 232, 0.2);
+}
+
+.footer .credit a {
+  color: var(--gold);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.footer .credit a:hover {
+  text-decoration: underline;
+}
+
 /* ---------- small screens ---------- */
 @media (max-width: 520px) {
   :root {
